@@ -1,0 +1,195 @@
+const { test, expect } = require('@playwright/test');
+
+async function fillInvoice(page) {
+  await page.goto('/');
+  await page.locator('[name="companyName"]').fill('Andreas Services');
+  await page.locator('[name="companyAddress"]').fill('12 Makariou\nNicosia');
+  await page.locator('[name="companyVAT"]').fill('CY12345678X');
+  await page.locator('[name="number"]').fill('INV-0042');
+  await page.locator('[name="customer"]').fill('Maria Customer');
+  await page.locator('[data-field="name"]').fill('Maintenance service');
+  await page.locator('[data-field="quantity"]').fill('2');
+  await page.locator('[data-field="price"]').fill('12.34');
+}
+
+async function pdfText(buffer) {
+  const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  const task = getDocument({ data: new Uint8Array(buffer) });
+  const pdf = await task.promise;
+  const pages = [];
+  for (let n = 1; n <= pdf.numPages; n++) {
+    const page = await pdf.getPage(n);
+    const content = await page.getTextContent();
+    pages.push(content.items.map(item => item.str).join(' '));
+  }
+  await task.destroy();
+
+  return pages;
+}
+
+test('fill, calculate, preview, print and reprint keep the manual number',
+  async ({ page }) => {
+    const errors = [];
+    page.on('pageerror', err => errors.push(err.message));
+    await fillInvoice(page);
+    await expect(page.locator('#form-totals')).toContainText('29.37');
+    // 2 × 12.34 = 24.68; VAT = 4.69.
+    await page.evaluate(() => {
+      window.prints = 0;
+      window.print = () => window.prints++;
+    });
+    await page.getByRole('button', { name: 'Предпросмотр', exact: true }).click();
+    await expect(page.locator('.editor')).toBeHidden();
+    await expect(page.locator('.invoice-number')).toHaveText('Nº INV-0042');
+    await page.locator('#print-button').click();
+    await page.locator('#print-button').click();
+    expect(await page.evaluate(() => window.prints)).toBe(2);
+    await expect(page.locator('.invoice-number')).toHaveText('Nº INV-0042');
+    await page.locator('#back-button').click();
+    await expect(page.locator('[name="customer"]')).toHaveValue('Maria Customer');
+    expect(errors).toEqual([]);
+  });
+
+test('short A4 PDF has one page, data and totals, without controls',
+  async ({ page }, info) => {
+    await fillInvoice(page);
+    const buffer = await page.pdf({
+      path: info.outputPath('short.pdf'), preferCSSPageSize: true,
+    });
+    const pages = await pdfText(buffer);
+    expect(pages).toHaveLength(1);
+    expect(pages[0]).toContain('Andreas Services'.toUpperCase());
+    expect(pages[0]).toContain('INV-0042');
+    expect(pages[0]).toContain('Maria Customer');
+    expect(pages[0]).toContain('Maintenance service');
+    expect(pages[0]).toContain('29.37');
+    expect(pages[0]).not.toContain('Ваш бизнес');
+    await page.emulateMedia({ media: 'print' });
+    await page.screenshot({ path: info.outputPath('short-print.png'), fullPage: true });
+  });
+
+test('multi-page PDF prints all 80 items, repeated headings and final total',
+  async ({ page }, info) => {
+    await fillInvoice(page);
+    for (let i = 2; i <= 80; i++) {
+      await page.locator('#add-line').click();
+      const row = page.locator('.line-editor').last();
+      await row.locator('[data-field="name"]').fill(`Service item ${String(i).padStart(3, '0')}`);
+      await row.locator('[data-field="price"]').fill('10');
+    }
+    const buffer = await page.pdf({
+      path: info.outputPath('long.pdf'), preferCSSPageSize: true,
+    });
+    const pages = await pdfText(buffer);
+    expect(pages.length).toBeGreaterThan(1);
+    const all = pages.join('\n');
+    for (let i = 2; i <= 80; i++) {
+      expect(all).toContain(`Service item ${String(i).padStart(3, '0')}`);
+    }
+    const itemPages = pages.filter(text => text.includes('Service item'));
+    for (const text of itemPages) expect(text).toContain('DESCRIPTION');
+    expect(pages.at(-1)).toContain('969.47');
+    expect(all).not.toContain('Добавить позицию');
+  });
+
+test('phone layout fits, preview returns to editable form',
+  async ({ page }, info) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await fillInvoice(page);
+    expect(await page.evaluate(() =>
+      document.documentElement.scrollWidth <= window.innerWidth
+    )).toBe(true);
+    await page.screenshot({ path: info.outputPath('phone-form.png'), fullPage: true });
+    await page.locator('#preview-button').click();
+    await expect(page.locator('#invoice')).toBeVisible();
+    expect(await page.evaluate(() =>
+      document.documentElement.scrollWidth <= window.innerWidth
+    )).toBe(true);
+    await page.screenshot({ path: info.outputPath('phone-preview.png'), fullPage: true });
+    await page.locator('#back-button').click();
+    await expect(page.locator('[name="companyName"]')).toHaveValue('Andreas Services');
+  });
+
+test('no user requests, cookies or browser storage; reload clears the form',
+  async ({ page, context }) => {
+    const requests = [];
+    page.on('request', req => requests.push({
+      method: req.method(), url: req.url(), body: req.postData(),
+    }));
+    await fillInvoice(page);
+    await page.locator('[name="notes"]').fill('PRIVATE SENTINEL 1742');
+    await page.locator('#preview-button').click();
+    await page.locator('#back-button').click();
+    expect(requests).toHaveLength(4);
+    expect(requests.every(req => req.method === 'GET' && req.body === null)).toBe(true);
+    expect(requests.every(req => req.url.startsWith('http://127.0.0.1:8080/'))).toBe(true);
+    expect(JSON.stringify(requests)).not.toContain('SENTINEL');
+    expect(await context.cookies()).toEqual([]);
+    expect(await page.evaluate(async () => ({
+      local: localStorage.length,
+      session: sessionStorage.length,
+      dbs: await indexedDB.databases(),
+    }))).toEqual({ local: 0, session: 0, dbs: [] });
+    await page.reload();
+    await expect(page.locator('[name="companyName"]')).toHaveValue('');
+    await expect(page.locator('[name="number"]')).toHaveValue('');
+    await expect(page.locator('[data-field="price"]')).toHaveValue('');
+  });
+
+test('invalid numbers prevent printing, zero price works, last line cannot be removed',
+  async ({ page }) => {
+    await fillInvoice(page);
+    await page.evaluate(() => { window.print = () => { window.printed = true; }; });
+    await page.locator('[data-field="quantity"]').fill('0');
+    await page.locator('#print-button').click();
+    expect(await page.evaluate(() => window.printed)).toBeUndefined();
+    await expect(page.locator('#error')).toBeVisible();
+    await page.locator('[data-field="quantity"]').fill('1');
+    await page.locator('[data-field="price"]').fill('0');
+    await page.locator('#print-button').click();
+    expect(await page.evaluate(() => window.printed)).toBe(true);
+    await expect(page.locator('.remove-line')).toBeDisabled();
+    await page.locator('#add-line').click();
+    await page.locator('.remove-line').last().click();
+    await expect(page.locator('.line-editor')).toHaveCount(1);
+  });
+
+test('user text is escaped in the document', async ({ page }) => {
+  await fillInvoice(page);
+  const value = '<img src="https://example.com/leak" onerror="alert(1)">';
+  await page.locator('[name="customer"]').fill(value);
+  await expect(page.locator('#invoice')).toContainText(value);
+  await expect(page.locator('#invoice img')).toHaveCount(0);
+});
+
+test('logo is local, printed and removed; invalid file reports error',
+  async ({ page }) => {
+    await fillInvoice(page);
+    const logo = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3ioAAAAASUVORK5CYII=',
+      'base64',
+    );
+    await page.locator('#logo-file').setInputFiles({
+      name: 'logo.png', mimeType: 'image/png', buffer: logo,
+    });
+    await expect(page.locator('.company-logo')).toBeVisible();
+    await expect(page.locator('.company-logo')).toHaveAttribute('src', /^blob:/);
+    await page.locator('#remove-logo').click();
+    await expect(page.locator('.company-logo')).toHaveCount(0);
+    await page.locator('#logo-file').setInputFiles({
+      name: 'bad.png', mimeType: 'image/png', buffer: Buffer.from('not a png'),
+    });
+    await expect(page.locator('#error')).toContainText('Не удалось прочитать');
+    await expect(page.locator('[name="customer"]')).toHaveValue('Maria Customer');
+  });
+
+test('already loaded form still fills and prints with the network offline',
+  async ({ page, context }) => {
+    await fillInvoice(page);
+    await context.setOffline(true);
+    await page.locator('[data-field="price"]').fill('20');
+    await expect(page.locator('#form-totals')).toContainText('47.60');
+    await page.evaluate(() => { window.print = () => { window.printed = true; }; });
+    await page.locator('#print-button').click();
+    expect(await page.evaluate(() => window.printed)).toBe(true);
+  });

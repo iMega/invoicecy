@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Заполните инвойс и распечатайте или сохраните в PDF. Без регистрации и хранения данных.">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <title>Invoice · imega</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="calculate.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <header class="app-header screen-only">
+    <a class="brand" href="./" aria-label="Invoice — новая форма">
+      <span class="brand-icon" aria-hidden="true">in.</span>
+      <span>invoice <small>by imega</small></span>
+    </a>
+    <span class="header-note">Без регистрации · Бесплатно</span>
+  </header>
+
+  <main class="workspace">
+    <section class="editor screen-only" aria-labelledby="page-title">
+      <div class="intro">
+        <p class="eyebrow">ОТ БЛАНКА К PDF</p>
+        <h1 id="page-title">Ваш следующий инвойс.</h1>
+        <p>Заполните, проверьте и распечатайте.</p>
+      </div>
+      <aside class="privacy">
+        <strong>Только в этой вкладке.</strong> Данные никуда не отправляются
+        и не сохраняются. При перезагрузке бланк очистится.
+      </aside>
+
+      <form id="invoice-form" autocomplete="off">
+        <section class="card">
+          <div class="card-heading"><h2>Ваш бизнес</h2><span>От кого</span></div>
+          <div class="fields">
+            <label class="wide">Название компании *
+              <input name="companyName" required maxlength="160" placeholder="Название вашего бизнеса">
+            </label>
+            <label class="wide">Адрес
+              <textarea name="companyAddress" rows="2" maxlength="400" placeholder="Улица, город, почтовый индекс"></textarea>
+            </label>
+            <label>Телефон
+              <input name="companyPhone" type="tel" maxlength="80" placeholder="+357">
+            </label>
+            <label>Email
+              <input name="companyEmail" type="email" maxlength="160" placeholder="hello@example.com">
+            </label>
+            <label>ΦΠΑ / VAT number
+              <input name="companyVAT" maxlength="80">
+            </label>
+            <label>ΑΦΤ / Tax ID
+              <input name="companyTax" maxlength="80">
+            </label>
+            <div class="wide logo-field">
+              <label>Логотип <span class="hint">PNG, JPEG или WebP · до 2 МБ</span>
+                <input id="logo-file" type="file" accept="image/png,image/jpeg,image/webp">
+              </label>
+              <button id="remove-logo" type="button" class="text-button" hidden>Убрать логотип</button>
+            </div>
+          </div>
+          <details class="optional">
+            <summary>Специалист и вид деятельности</summary>
+            <div class="fields">
+              <label class="wide">Вид деятельности / Специализация
+                <input name="speciality" maxlength="160">
+              </label>
+              <label>Имя специалиста
+                <input name="technician" maxlength="160">
+              </label>
+              <label>Регистрационный номер
+                <input name="registry" maxlength="80">
+              </label>
+            </div>
+          </details>
+        </section>
+
+        <section class="card">
+          <div class="card-heading"><h2>Документ и клиент</h2><span>Кому</span></div>
+          <div class="fields">
+            <label>Номер инвойса *
+              <input name="number" required maxlength="60" placeholder="INV-0001">
+            </label>
+            <label>Дата *
+              <input name="date" type="date" required>
+            </label>
+            <p class="hint wide">Номер укажите вручную. Автоматической нумерации нет.</p>
+            <label class="wide">Имя клиента / Компания *
+              <input name="customer" required maxlength="160" placeholder="Имя или название компании">
+            </label>
+            <label class="wide">Адрес клиента
+              <textarea name="customerAddress" rows="2" maxlength="400"></textarea>
+            </label>
+            <label>VAT / Tax ID клиента
+              <input name="customerTax" maxlength="80">
+            </label>
+            <label>Способ оплаты
+              <select name="payment">
+                <option value="cash">Наличные / Cash</option>
+                <option value="credit">В кредит / On credit</option>
+                <option value="bank">Перевод / Bank transfer</option>
+                <option value="card">Карта / Card</option>
+              </select>
+            </label>
+          </div>
+          <details class="optional">
+            <summary>Автомобиль — если применимо</summary>
+            <div class="fields">
+              <label>Номер автомобиля
+                <input name="plate" maxlength="40">
+              </label>
+              <label>Пробег
+                <input name="mileage" maxlength="40" placeholder="Например, 45 000 km">
+              </label>
+            </div>
+          </details>
+        </section>
+
+        <section class="card">
+          <div class="card-heading"><h2>Товары и услуги</h2><span>В евро · €</span></div>
+          <p class="hint">Цены без VAT. Ставку налога укажите для каждой позиции.</p>
+          <div id="lines"></div>
+          <button id="add-line" type="button" class="add-button">+ Добавить позицию</button>
+          <label class="notes-label">Примечание / Условия оплаты
+            <textarea name="notes" rows="3" maxlength="2000" placeholder="Например, банковские реквизиты или срок оплаты"></textarea>
+          </label>
+          <div id="form-totals" class="form-totals" aria-live="polite"></div>
+        </section>
+        <p id="error" class="error" role="alert" hidden></p>
+        <div class="actions">
+          <button type="button" id="preview-button" class="button">Предпросмотр</button>
+          <button type="submit" class="button primary">Печать / PDF</button>
+        </div>
+        <p class="hint footer-note">PDF сохраняется через диалог печати браузера.
+          Соответствие требованиям законодательства Кипра отдельно не проверялось.</p>
+      </form>
+    </section>
+
+    <section class="preview" aria-label="Предпросмотр инвойса">
+      <div class="preview-toolbar screen-only">
+        <span>ВАШ ДОКУМЕНТ <small>A4 · EUR</small></span>
+        <div class="preview-actions">
+          <button type="button" id="back-button" class="button" hidden>К форме</button>
+          <button type="button" id="print-button" class="button">Печать / PDF</button>
+        </div>
+      </div>
+      <div class="paper-wrap"><article id="invoice" class="paper"></article></div>
+    </section>
+  </main>
+  <template id="line-template">
+    <fieldset class="line-editor">
+      <legend>Позиция <span class="line-index"></span></legend>
+      <div class="line-top">
+        <label>Описание *
+          <textarea data-field="name" required rows="2" maxlength="500" placeholder="Товар или услуга"></textarea>
+        </label>
+        <button type="button" class="remove-line" aria-label="Удалить позицию">×</button>
+      </div>
+      <div class="line-numbers">
+        <label>Количество *
+          <input data-field="quantity" required inputmode="decimal" value="1" maxlength="12">
+        </label>
+        <label>Цена, € *
+          <input data-field="price" required inputmode="decimal" placeholder="0.00" maxlength="12">
+        </label>
+        <label>VAT, % *
+          <input data-field="vat" required inputmode="decimal" value="19" maxlength="6">
+        </label>
+        <div class="line-result"><span>Сумма</span><output>0.00 €</output></div>
+      </div>
+    </fieldset>
+  </template>
+</body>
+</html>

@@ -1,0 +1,15 @@
+{
+  "name": "invoicecy",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A stateless browser invoice form for GitHub Pages",
+  "scripts": {
+    "test": "node --test test/*.test.cjs",
+    "test:browser": "playwright test",
+    "start": "python3 -m http.server 8080 --bind 127.0.0.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.1",
+    "pdfjs-dist": "^6.5.438"
+  }
+}
