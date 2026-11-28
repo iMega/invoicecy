@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Заполните инвойс и распечатайте или сохраните в PDF. Без регистрации и хранения данных.">
+  <meta name="description" content="Заполните инвойс и распечатайте или сохраните в PDF. Без регистрации. Реквизиты компании сохраняются в вашем браузере.">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
   <title>Invoice · imega</title>
   <link rel="icon" href="data:,">
@@ -28,8 +28,10 @@
         <p>Заполните, проверьте и распечатайте.</p>
       </div>
       <aside class="privacy">
-        <strong>Только в этой вкладке.</strong> Данные никуда не отправляются
-        и не сохраняются. При перезагрузке бланк очистится.
+        <strong>Данные остаются на вашем устройстве.</strong>
+        Реквизиты компании и логотип сохраняются в этом браузере.
+        Очистка данных браузера удалит их. Клиент и позиции инвойса
+        при перезагрузке очистятся. Данные никуда не отправляются.
       </aside>
 
       <form id="invoice-form" autocomplete="off">
@@ -75,6 +77,13 @@
               </label>
             </div>
           </details>
+          <p id="company-status" class="hint" role="status"
+             aria-live="polite">
+            Реквизиты компании сохраняются автоматически в этом браузере.
+          </p>
+          <button id="forget-company" type="button" class="text-button">
+            Удалить сохранённые реквизиты
+          </button>
         </section>
 
         <section class="card">

@@ -126,6 +126,7 @@ input[type="file"]::file-selector-button {
 }
 summary { font-size: 14px; color: var(--muted); padding: 4px 0; }
 .optional[open] summary { margin-bottom: 16px; }
+#company-status { margin-top: 16px; }
 .text-button {
   border: 0;
   background: none;

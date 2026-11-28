@@ -1,6 +1,6 @@
 # Browser invoice MVP
 
-## Scope
+## Initial scope
 
 The follow-up request replaces the initial local-storage product with a
 minimal HTML + JavaScript form and browser printing. No account, database,
@@ -68,3 +68,34 @@ Target: GitHub Pages, https://in.imega.ru.
 No GitHub push, Pages settings, DNS changes, physical printer test or
 real mobile OS print-dialog test was performed. Workflow includes unit
 and Chromium browser checks before publishing static files.
+
+## Company persistence — 2026-11-28
+
+Follow-up request: remember recurring company details in localStorage.
+Only the company is persisted; invoice data remains in memory.
+
+- Use the versioned key `invoicecy.company.v1` with an explicit allowlist:
+  name, address, phone, email, VAT/Tax ID, speciality, technician, registry.
+- Store the validated PNG/JPEG/WebP logo as a data URL in the same record.
+  The existing 2 MiB upload limit remains; quota errors are reported.
+- Save immediately on company input and logo changes. Restore before
+  initial document rendering. Empty company values are saved too.
+- Do not persist the client, invoice number, date, payment, vehicle,
+  mileage, notes or line items. No new network requests or dependencies.
+- Separate persistent storage status from form validation errors so normal
+  edits and printing cannot hide an unsuccessful save.
+- Preserve previous storage on quota errors. If saved data is unreadable,
+  block automatic overwriting until the user explicitly removes it.
+- Allow removal of the company profile with confirmation, without
+  touching other localStorage keys or the current invoice fields.
+- Update privacy copy and README to match actual storage behavior.
+
+Validation: `PLAYWRIGHT_CHANNEL=chrome npm run test:browser` — 14/14
+passed. Covers company-only persistence, reload and a new tab,
+edits/empty fields, logo persistence/removal, profile deletion, damaged
+JSON, quota errors, unavailable localStorage and existing print flows.
+`node --check app.js` and `git diff --check` passed.
+
+The first browser run had two resource-load failures
+(`ERR_SOCKET_NOT_CONNECTED`) against the local Python server with five
+workers; reduced browser workers to two and all tests passed.

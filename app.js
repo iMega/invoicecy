@@ -8,6 +8,13 @@
   const { calculate, line, money } = globalThis.InvoiceMath;
   let logo = '';
   let logoRead = 0;
+  const companyKey = 'invoicecy.company.v1';
+  const companyFields = [
+    'companyName', 'companyAddress', 'companyPhone', 'companyEmail',
+    'companyVAT', 'companyTax', 'speciality', 'technician', 'registry',
+  ];
+  const companyStatus = document.querySelector('#company-status');
+  let companyBlocked = false;
 
   const today = new Date();
   today.setMinutes(today.getMinutes() - today.getTimezoneOffset());
@@ -23,6 +30,105 @@
   function showError(message = '') {
     error.textContent = message;
     error.hidden = !message;
+  }
+
+  function companyMessage(message, failed = false) {
+    companyStatus.textContent = message;
+    companyStatus.className = failed ? 'error' : 'hint';
+    companyStatus.setAttribute('role', failed ? 'alert' : 'status');
+  }
+
+  function restoreCompany() {
+    let raw;
+    try {
+      raw = localStorage.getItem(companyKey);
+    } catch {
+      companyBlocked = true;
+      companyMessage(
+        'Браузер запретил доступ к сохранённым реквизитам. ' +
+        'Форму можно заполнить и распечатать без сохранения.', true,
+      );
+
+      return;
+    }
+    if (raw === null) return;
+
+    try {
+      const saved = JSON.parse(raw);
+      if (saved?.version !== 1 || !saved.fields) throw new Error();
+
+      for (const name of companyFields) {
+        const value = saved.fields[name];
+        const limit = form.elements[name].maxLength;
+        if (typeof value !== 'string') throw new Error();
+        if (value.length > limit) throw new Error();
+      }
+      if (typeof saved.logo !== 'string') throw new Error();
+      if (saved.logo.length > 2800000) throw new Error();
+
+      const image = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/;
+      if (saved.logo && !image.test(saved.logo)) throw new Error();
+
+      for (const name of companyFields) {
+        form.elements[name].value = saved.fields[name];
+      }
+      logo = saved.logo;
+      document.querySelector('#remove-logo').hidden = !logo;
+      companyMessage('Сохранённые реквизиты компании загружены.');
+    } catch {
+      companyBlocked = true;
+      companyMessage(
+        'Не удалось прочитать сохранённые реквизиты. Они не изменены. ' +
+        'Чтобы начать сохранение заново, удалите сохранённые реквизиты.',
+        true,
+      );
+    }
+  }
+
+  function saveCompany() {
+    if (companyBlocked) return;
+
+    const fields = {};
+    for (const name of companyFields) {
+      fields[name] = form.elements[name].value;
+    }
+
+    try {
+      const saved = JSON.stringify({ version: 1, fields, logo });
+      localStorage.setItem(companyKey, saved);
+      companyMessage('Реквизиты компании сохранены в этом браузере.');
+    } catch {
+      companyMessage(
+        'Не удалось сохранить изменения компании. ' +
+        'Проверьте доступ к хранилищу и свободное место ' +
+        'или выберите логотип меньшего размера. ' +
+        'Предыдущее сохранение не изменено; печать доступна.', true,
+      );
+    }
+  }
+
+  function forgetCompany() {
+    const confirmed = window.confirm(
+      'Удалить сохранённые реквизиты компании и логотип из этого браузера?',
+    );
+    if (!confirmed) return;
+
+    try {
+      localStorage.removeItem(companyKey);
+    } catch {
+      companyMessage('Не удалось удалить сохранённые реквизиты.', true);
+
+      return;
+    }
+
+    companyBlocked = false;
+    for (const name of companyFields) form.elements[name].value = '';
+    logoRead++;
+    logo = '';
+    document.querySelector('#logo-file').value = '';
+    document.querySelector('#remove-logo').hidden = true;
+    companyMessage('Сохранённые реквизиты и логотип удалены.');
+    refresh();
   }
 
   function read() {
@@ -107,7 +213,7 @@
 
     return `<header class="invoice-header">
       <div class="company">
-        ${logo ? `<img class="company-logo" src="${logo}" alt="Логотип">` : ''}
+        ${logo ? `<img class="company-logo" src="${escape(logo)}" alt="Логотип">` : ''}
         <div class="company-name">${text('companyName') || 'YOUR BUSINESS'}</div>
         <div class="speciality">${text('speciality')}</div>
         <div class="multiline">${text('companyAddress')}</div>
@@ -190,9 +296,10 @@
     }
   }
 
-  form.addEventListener('input', () => {
+  form.addEventListener('input', event => {
     showError();
     refresh();
+    if (companyFields.includes(event.target.name)) saveCompany();
   });
   form.addEventListener('submit', event => {
     event.preventDefault();
@@ -220,6 +327,8 @@
     document.querySelector('#back-button').hidden = true;
   });
   document.querySelector('#print-button').addEventListener('click', print);
+  document.querySelector('#forget-company')
+    .addEventListener('click', forgetCompany);
 
   document.querySelector('#logo-file').addEventListener('change', async event => {
     const file = event.target.files[0];
@@ -234,40 +343,45 @@
       return;
     }
 
-    const url = URL.createObjectURL(file);
     try {
+      const url = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(file);
+      });
       const image = new Image();
       image.src = url;
       await image.decode();
       if (revision !== logoRead) {
-        URL.revokeObjectURL(url);
-
         return;
       }
 
-      if (logo) URL.revokeObjectURL(logo);
       logo = url;
       document.querySelector('#remove-logo').hidden = false;
       showError();
       refresh();
+      saveCompany();
     } catch {
-      URL.revokeObjectURL(url);
+      if (revision !== logoRead) return;
+
       event.target.value = '';
       showError('Не удалось прочитать изображение. Выберите другой логотип.');
     }
   });
   document.querySelector('#remove-logo').addEventListener('click', () => {
     logoRead++;
-    URL.revokeObjectURL(logo);
     logo = '';
     document.querySelector('#logo-file').value = '';
     document.querySelector('#remove-logo').hidden = true;
     refresh();
+    saveCompany();
   });
 
   // A browser back/forward cache must not restore another completed form.
   window.addEventListener('pageshow', event => {
     if (event.persisted) window.location.reload();
   });
+  restoreCompany();
   addLine();
 })();

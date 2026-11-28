@@ -110,7 +110,7 @@ test('phone layout fits, preview returns to editable form',
     await expect(page.locator('[name="companyName"]')).toHaveValue('Andreas Services');
   });
 
-test('no user requests, cookies or browser storage; reload clears the form',
+test('only company is stored locally; reload clears invoice without requests',
   async ({ page, context }) => {
     const requests = [];
     page.on('request', req => requests.push({
@@ -126,12 +126,22 @@ test('no user requests, cookies or browser storage; reload clears the form',
     expect(JSON.stringify(requests)).not.toContain('SENTINEL');
     expect(await context.cookies()).toEqual([]);
     expect(await page.evaluate(async () => ({
-      local: localStorage.length,
+      local: Object.keys(localStorage),
       session: sessionStorage.length,
       dbs: await indexedDB.databases(),
-    }))).toEqual({ local: 0, session: 0, dbs: [] });
+    }))).toEqual({
+      local: ['invoicecy.company.v1'], session: 0, dbs: [],
+    });
+    const saved = await page.evaluate(() =>
+      JSON.parse(localStorage.getItem('invoicecy.company.v1'))
+    );
+    expect(saved.fields.companyName).toBe('Andreas Services');
+    expect(Object.keys(saved.fields)).toHaveLength(9);
+    expect(JSON.stringify(saved)).not.toMatch(/SENTINEL|Maria|INV-0042/);
     await page.reload();
-    await expect(page.locator('[name="companyName"]')).toHaveValue('');
+    await expect(page.locator('[name="companyName"]'))
+      .toHaveValue('Andreas Services');
+    await expect(page.locator('[name="customer"]')).toHaveValue('');
     await expect(page.locator('[name="number"]')).toHaveValue('');
     await expect(page.locator('[data-field="price"]')).toHaveValue('');
   });
@@ -173,14 +183,122 @@ test('logo is local, printed and removed; invalid file reports error',
       name: 'logo.png', mimeType: 'image/png', buffer: logo,
     });
     await expect(page.locator('.company-logo')).toBeVisible();
-    await expect(page.locator('.company-logo')).toHaveAttribute('src', /^blob:/);
+    await expect(page.locator('.company-logo'))
+      .toHaveAttribute('src', /^data:image\/png;base64,/);
+    await page.reload();
+    await expect(page.locator('.company-logo')).toBeVisible();
     await page.locator('#remove-logo').click();
+    await expect(page.locator('.company-logo')).toHaveCount(0);
+    await page.reload();
     await expect(page.locator('.company-logo')).toHaveCount(0);
     await page.locator('#logo-file').setInputFiles({
       name: 'bad.png', mimeType: 'image/png', buffer: Buffer.from('not a png'),
     });
     await expect(page.locator('#error')).toContainText('Не удалось прочитать');
-    await expect(page.locator('[name="customer"]')).toHaveValue('Maria Customer');
+    await expect(page.locator('[name="companyName"]'))
+      .toHaveValue('Andreas Services');
+  });
+
+test('all company fields survive reopening, including edits and clearing',
+  async ({ page, context }) => {
+    await fillInvoice(page);
+    await page.getByText('Специалист и вид деятельности', { exact: true })
+      .click();
+    const fields = {
+      companyName: 'New Business', companyAddress: 'Limassol\nCyprus',
+      companyPhone: '+357 12345678', companyEmail: 'hello@example.com',
+      companyVAT: 'VAT123', companyTax: 'TAX456',
+      speciality: 'Repairs', technician: 'Andreas', registry: 'REG789',
+    };
+    for (const [name, value] of Object.entries(fields)) {
+      await page.locator(`[name="${name}"]`).fill(value);
+    }
+    const reopened = await context.newPage();
+    await reopened.goto('/');
+    for (const [name, value] of Object.entries(fields)) {
+      await expect(reopened.locator(`[name="${name}"]`)).toHaveValue(value);
+    }
+    await expect(reopened.locator('#invoice')).toContainText('New Business');
+    await expect(reopened.locator('[name="customer"]')).toHaveValue('');
+    await reopened.locator('[name="companyPhone"]').fill('');
+    await reopened.reload();
+    await expect(reopened.locator('[name="companyPhone"]')).toHaveValue('');
+    await expect(reopened.locator('[name="companyTax"]')).toHaveValue('TAX456');
+  });
+
+test('forget company removes only its own saved profile and keeps invoice',
+  async ({ page }) => {
+    await fillInvoice(page);
+    await page.evaluate(() => localStorage.setItem('unrelated', 'keep'));
+    page.on('dialog', dialog => dialog.accept());
+    await page.locator('#forget-company').click();
+    await expect(page.locator('[name="companyName"]')).toHaveValue('');
+    await expect(page.locator('[name="customer"]'))
+      .toHaveValue('Maria Customer');
+    expect(await page.evaluate(() =>
+      localStorage.getItem('invoicecy.company.v1')
+    )).toBeNull();
+    expect(await page.evaluate(() => localStorage.getItem('unrelated')))
+      .toBe('keep');
+    await page.reload();
+    await expect(page.locator('[name="companyName"]')).toHaveValue('');
+  });
+
+test('damaged saved profile is reported and preserved until explicit reset',
+  async ({ page }) => {
+    await page.goto('/');
+    await page.evaluate(() =>
+      localStorage.setItem('invoicecy.company.v1', '{broken')
+    );
+    await page.reload();
+    await expect(page.locator('#company-status'))
+      .toContainText('Не удалось прочитать');
+    await page.locator('[name="companyName"]').fill('Unsaved name');
+    expect(await page.evaluate(() =>
+      localStorage.getItem('invoicecy.company.v1')
+    )).toBe('{broken');
+    page.on('dialog', dialog => dialog.accept());
+    await page.locator('#forget-company').click();
+    await page.locator('[name="companyName"]').fill('Saved again');
+    await page.reload();
+    await expect(page.locator('[name="companyName"]'))
+      .toHaveValue('Saved again');
+  });
+
+test('quota failure preserves previous profile and allows printing changes',
+  async ({ page }) => {
+    await fillInvoice(page);
+    await page.evaluate(() => {
+      Storage.prototype.setItem = () => {
+        throw new DOMException('Full', 'QuotaExceededError');
+      };
+      window.print = () => { window.printed = true; };
+    });
+    await page.locator('[name="companyName"]').fill('Changed business');
+    await page.locator('[name="customer"]').fill('Other client');
+    await expect(page.locator('#company-status'))
+      .toContainText('Не удалось сохранить');
+    await page.locator('#print-button').click();
+    expect(await page.evaluate(() => window.printed)).toBe(true);
+    await page.reload();
+    await expect(page.locator('[name="companyName"]'))
+      .toHaveValue('Andreas Services');
+  });
+
+test('unavailable localStorage shows error without breaking the form',
+  async ({ page }) => {
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.addInitScript(() => {
+      Storage.prototype.getItem = () => {
+        throw new DOMException('Blocked', 'SecurityError');
+      };
+    });
+    await fillInvoice(page);
+    await expect(page.locator('#company-status'))
+      .toContainText('Браузер запретил доступ');
+    await expect(page.locator('#form-totals')).toContainText('29.37');
+    expect(errors).toEqual([]);
   });
 
 test('already loaded form still fills and prints with the network offline',

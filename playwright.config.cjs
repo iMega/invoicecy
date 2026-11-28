@@ -3,6 +3,7 @@ const { defineConfig } = require('@playwright/test');
 module.exports = defineConfig({
   testDir: './test/browser',
   fullyParallel: true,
+  workers: 2,
   use: {
     baseURL: 'http://127.0.0.1:8080',
     browserName: 'chromium',
