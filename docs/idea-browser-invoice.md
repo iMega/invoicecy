@@ -99,3 +99,25 @@ JSON, quota errors, unavailable localStorage and existing print flows.
 The first browser run had two resource-load failures
 (`ERR_SOCKET_NOT_CONNECTED`) against the local Python server with five
 workers; reduced browser workers to two and all tests passed.
+
+## Line discounts — 2026-11-29
+
+- Add an optional percentage discount beside the full unit price.
+  Quantity/VAT occupy the first row; full price/discount share the next
+  row, including on narrow phone screens.
+- Accept 0–100% with up to two decimal places and comma/dot separators.
+  An empty or omitted discount means zero. Invalid values block printing.
+- Compute quantity × full price × (100% − discount), then round once
+  to cents using BigInt. VAT uses discounted subtotals.
+- Preserve the full price in the @ column. Put the discounted line net
+  in the euro/cent amount columns and the live form amount.
+- For a nonzero discount append ` — 100 € − 10%` to the description
+  using the entered full price and discount; preserve text escaping.
+- Invoice discounts are not saved with company details.
+
+Validation: `npm test` — 13/13 passed; browser tests — 16/16 passed.
+Includes fractional-quantity rounding, 0/100% and blank discounts,
+comma decimals, invalid input, mixed VAT, mobile field adjacency,
+discounted amount cells and the exact description in an actual A4 PDF.
+Existing multi-page print and company persistence tests also pass.
+`node --check app.js` and `git diff --check` passed.

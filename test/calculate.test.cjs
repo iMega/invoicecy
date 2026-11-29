@@ -70,6 +70,9 @@ test('reject invalid, negative, overprecise and excessive input', () => {
     ['price', '12.345'], ['price', '-0.01'], ['price', '1.2.3'],
     ['price', 'Infinity'], ['price', '1000000001'],
     ['vat', '100.01'], ['vat', '-1'], ['vat', '19.001'],
+    ['discount', '100.01'], ['discount', '-1'],
+    ['discount', '10.001'], ['discount', '1e1'],
+    ['discount', '10%'], ['discount', 'NaN'],
   ];
   for (const [key, value] of invalid) {
     const item = { quantity: '1', price: '1', vat: '19', [key]: value };
@@ -83,4 +86,46 @@ test('many invoice lines are included without the original 14-line limit', () =>
   })));
   assert.equal(result.lines.length, 100);
   assert.equal(result.total, 119000n);
+});
+
+test('percentage discount reduces line net and the VAT base', () => {
+  const result = calculate([
+    { quantity: '2', price: '100', discount: '10', vat: '19' },
+  ]);
+  assert.equal(result.lines[0].net, 18000n);
+  assert.equal(result.subtotal, 18000n);
+  assert.equal(result.vat, 3420n);
+  assert.equal(result.total, 21420n);
+});
+
+test('fractional quantity and discount round once at the line total', () => {
+  const result = calculate([
+    { quantity: '3', price: '0.01', discount: '50', vat: '0' },
+    { quantity: '1.5', price: '10.99', discount: '12,5', vat: '19' },
+  ]);
+  assert.equal(result.lines[0].net, 2n);
+  assert.equal(result.lines[1].net, 1442n);
+  assert.equal(result.vat, 274n);
+  assert.equal(result.total, 1718n);
+});
+
+test('zero, empty and missing discounts keep full price; 100% yields zero',
+  () => {
+    for (const discount of ['0', '', undefined, '100']) {
+      const result = calculate([
+        { quantity: '1', price: '100', discount, vat: '19' },
+      ]);
+      assert.equal(result.total, discount === '100' ? 0n : 11900n);
+    }
+  });
+
+test('discounted lines and full-price lines keep separate VAT groups', () => {
+  const result = calculate([
+    { quantity: '1', price: '100', discount: '10', vat: '19' },
+    { quantity: '1', price: '100', discount: '5.5', vat: '5' },
+    { quantity: '1', price: '100', vat: '0' },
+  ]);
+  assert.equal(result.subtotal, 28450n);
+  assert.equal(result.vat, 2183n);
+  assert.equal(result.total, 30633n);
 });

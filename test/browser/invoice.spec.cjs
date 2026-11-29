@@ -311,3 +311,64 @@ test('already loaded form still fills and prints with the network offline',
     await page.locator('#print-button').click();
     expect(await page.evaluate(() => window.printed)).toBe(true);
   });
+
+test('discount sits beside full price and appears in description and PDF',
+  async ({ page }, info) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await fillInvoice(page);
+    await page.locator('[data-field="name"]').fill('Бампер');
+    await page.locator('[data-field="quantity"]').fill('1');
+    await page.locator('[data-field="price"]').fill('100');
+    await page.locator('[data-field="discount"]').fill('10');
+    await expect(page.locator('.line-result output')).toHaveText('90.00 €');
+    await expect(page.locator('#form-totals')).toContainText('107.10');
+    const price = await page.locator('[data-field="price"]').boundingBox();
+    const discount = await page.locator('[data-field="discount"]')
+      .boundingBox();
+    expect(discount.y).toBe(price.y);
+    expect(discount.x).toBeGreaterThan(price.x);
+    await expect(page.locator('#invoice .description'))
+      .toHaveText('Бампер — 100 € − 10%');
+    const cells = page.locator('.invoice-table tbody tr td');
+    await expect(cells.nth(2)).toHaveText('100');
+    await expect(cells.nth(4)).toHaveText('90');
+    await expect(cells.nth(5)).toHaveText('00');
+    const buffer = await page.pdf({
+      path: info.outputPath('discount.pdf'), preferCSSPageSize: true,
+    });
+    const pages = await pdfText(buffer);
+    expect(pages).toHaveLength(1);
+    expect(pages[0]).toContain('Бампер — 100 € − 10%');
+    expect(pages[0]).toContain('107.10');
+    await page.locator('#preview-button').click();
+    await page.screenshot({
+      path: info.outputPath('discount-preview.png'), fullPage: true,
+    });
+  });
+
+test('discount accepts 0–100%, optional blank, and blocks invalid printing',
+  async ({ page }) => {
+    await fillInvoice(page);
+    await page.evaluate(() => {
+      window.prints = 0;
+      window.print = () => window.prints++;
+    });
+    const discount = page.locator('[data-field="discount"]');
+    for (const value of ['-1', '100.01', '10.001']) {
+      await discount.fill(value);
+      await page.locator('#print-button').click();
+      expect(await page.evaluate(() => window.prints)).toBe(0);
+      await expect(page.locator('#error')).toBeVisible();
+    }
+    await discount.fill('100');
+    await expect(page.locator('.line-result output')).toHaveText('0.00 €');
+    await expect(page.locator('#form-totals')).toContainText('0.00');
+    await page.locator('#print-button').click();
+    expect(await page.evaluate(() => window.prints)).toBe(1);
+    await discount.fill('');
+    await expect(page.locator('#invoice .description'))
+      .toHaveText('Maintenance service');
+    await expect(page.locator('.line-result output')).toHaveText('24.68 €');
+    await page.locator('#print-button').click();
+    expect(await page.evaluate(() => window.prints)).toBe(2);
+  });

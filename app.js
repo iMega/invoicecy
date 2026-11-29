@@ -160,7 +160,9 @@
         row.querySelector('output').textContent = '—';
         // Find the invalid numeric field without hiding native required errors.
         for (const input of row.querySelectorAll('input')) {
-          const candidate = { quantity: '1', price: '0', vat: '0' };
+          const candidate = {
+            quantity: '1', price: '0', vat: '0', discount: '0',
+          };
           candidate[input.dataset.field] = input.value;
           try {
             line(candidate);
@@ -198,10 +200,15 @@
     const rows = data.lines.map((item, index) => {
       const net = totals ? money(totals.lines[index].net) : '—';
       const [euro, cent = '—'] = net.split('.');
+      let description = escape(item.name);
+      if (totals && totals.lines[index].discount > 0n) {
+        description += ` — ${escape(item.price)} €`;
+        description += ` − ${escape(item.discount)}%`;
+      }
 
       return `<tr>
         <td class="numeric">${escape(item.quantity)}</td>
-        <td class="description">${escape(item.name)}</td>
+        <td class="description">${description}</td>
         <td class="numeric">${escape(item.price)}</td>
         <td class="numeric">${escape(item.vat)}</td>
         <td class="numeric">${euro}</td><td class="numeric">${cent}</td>

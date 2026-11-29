@@ -129,7 +129,8 @@
 
         <section class="card">
           <div class="card-heading"><h2>Товары и услуги</h2><span>В евро · €</span></div>
-          <p class="hint">Цены без VAT. Ставку налога укажите для каждой позиции.</p>
+          <p class="hint">Введите полную цену без VAT и скидку в процентах.
+            Сумма и VAT рассчитываются с учётом скидки.</p>
           <div id="lines"></div>
           <button id="add-line" type="button" class="add-button">+ Добавить позицию</button>
           <label class="notes-label">Примечание / Условия оплаты
@@ -171,11 +172,15 @@
         <label>Количество *
           <input data-field="quantity" required inputmode="decimal" value="1" maxlength="12">
         </label>
-        <label>Цена, € *
-          <input data-field="price" required inputmode="decimal" placeholder="0.00" maxlength="12">
-        </label>
         <label>VAT, % *
           <input data-field="vat" required inputmode="decimal" value="19" maxlength="6">
+        </label>
+        <label>Цена (100%), € *
+          <input data-field="price" required inputmode="decimal" placeholder="0.00" maxlength="12">
+        </label>
+        <label>Скидка, %
+          <input data-field="discount" inputmode="decimal" value="0"
+                 placeholder="0" maxlength="6">
         </label>
         <div class="line-result"><span>Сумма</span><output>0.00 €</output></div>
       </div>

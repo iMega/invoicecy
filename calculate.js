@@ -26,14 +26,20 @@
     const quantity = decimal(item.quantity, 3, 'Количество');
     const price = decimal(item.price, 2, 'Цена');
     const rate = decimal(item.vat, 2, 'VAT');
+    const discount = decimal(item.discount || '0', 2, 'Скидка');
     if (quantity === 0n) {
       throw new Error('Количество должно быть больше нуля.');
     }
     if (rate > 10000n) {
       throw new Error('VAT должен быть от 0 до 100%.');
     }
+    if (discount > 10000n) {
+      throw new Error('Скидка должна быть от 0 до 100%.');
+    }
 
-    return { net: round(quantity * price, 1000n), rate };
+    const discounted = quantity * price * (10000n - discount);
+
+    return { net: round(discounted, 10000000n), rate, discount };
   }
 
   function calculate(items) {
